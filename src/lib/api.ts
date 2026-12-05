@@ -77,6 +77,20 @@ export function getCampaigns(): Promise<{ campaigns: CampaignSummary[] }> {
   return json('/api/campaigns');
 }
 
+export function getCampaignClone(id: string): Promise<{
+  name: string;
+  templateName: string;
+  templateLanguage: string;
+  mediaUrl: string;
+  source: ContactSource;
+  audienceRecoverable: boolean;
+  totalRecipients: number;
+  recipients: { name: string; phone: string }[];
+  variableValues: Record<string, string>;
+}> {
+  return json('/api/campaigns?action=clone&id=' + encodeURIComponent(id));
+}
+
 export function getDashboardStats(): Promise<{ dashboard: DashboardStats }> {
   return json('/api/campaigns?view=dashboard');
 }

@@ -17,7 +17,7 @@ import { TestMessageDialog } from './components/TestMessageDialog';
 import { SeriesSelectionPanel } from './components/SeriesSelectionPanel';
 import { UserManagement } from './components/UserManagement';
 import { InvitePasswordSetup } from './components/InvitePasswordSetup';
-import { cancelCampaign, getCampaigns, getCampaignStatus, getContacts, getCurrentStaffProfile, getDashboardStats, getMessageSeries, getMessageSeriesSchedules, getRecurringCampaigns, getStaffUsers, getTemplates, rescheduleCampaign, scheduleMessageSeries, sendCampaign, updateMessageSeriesSchedule, updateRecurringCampaign } from './lib/api';
+import { cancelCampaign, getCampaignClone, getCampaigns, getCampaignStatus, getContacts, getCurrentStaffProfile, getDashboardStats, getMessageSeries, getMessageSeriesSchedules, getRecurringCampaigns, getStaffUsers, getTemplates, rescheduleCampaign, scheduleMessageSeries, sendCampaign, updateMessageSeriesSchedule, updateRecurringCampaign } from './lib/api';
 import { supabase } from './lib/supabase';
 import type { CampaignSummary, Contact, ContactSource, LanguageFilter, DashboardStats, MessageSeries, MessageSeriesScheduleSummary, RecipientStatus, RecurringCampaignSummary, StaffProfile, StaffUserProfile, WhatsAppTemplate } from './types';
 
@@ -68,6 +68,8 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [seriesScheduleSuccess, setSeriesScheduleSuccess] = useState('');
+  const [cloneNotice, setCloneNotice] = useState('');
+  const [cloneReviewRequired, setCloneReviewRequired] = useState(false);
   const [contactError, setContactError] = useState('');
   const [templateError, setTemplateError] = useState('');
   const [statusRows, setStatusRows] = useState<RecipientStatus[]>([]);
@@ -278,6 +280,7 @@ export default function App() {
 
   const send = async () => {
     setSeriesScheduleSuccess('');
+    if (cloneReviewRequired) return setError('Review the cloned campaign and confirm the details before sending.');
     if (!campaignName.trim()) return setError('Enter a campaign name.');
     if (!chosenContacts.length) return setError('Select at least one active contact.');
 
@@ -380,6 +383,78 @@ export default function App() {
     } finally {
       setHistoryLoading(false);
     }
+  };
+
+  const cloneCampaign = async (campaign: CampaignSummary) => {
+    if (sending || loadingContacts || loadingTemplates) {
+      throw new Error('Finish the current campaign or refresh before cloning.');
+    }
+    if (!campaignId && (campaignName.trim() || selected.size || selectedTemplateId || selectedSeriesId)) {
+      if (!window.confirm('Replace the current unsent campaign editor with a copy of "' + campaign.name + '"?')) return;
+    }
+    const copy = await getCampaignClone(campaign.id);
+    const [contactData, templateData] = await Promise.all([
+      getContacts(copy.source),
+      getTemplates(),
+    ]);
+    const approved = templateData.templates.find((item) =>
+      item.name === copy.templateName && item.language === copy.templateLanguage && item.status === 'APPROVED',
+    );
+
+    // Only match unique current active records with the same historical name and phone.
+    const key = (name: string, phone: string) => JSON.stringify([name.trim().toLowerCase(), phone.trim()]);
+    const historical = new Set(copy.recipients.map((row) => key(row.name, row.phone)));
+    const phoneCounts = new Map<string, number>();
+    for (const contact of contactData.contacts) {
+      const phone = contact.phone.trim();
+      phoneCounts.set(phone, (phoneCounts.get(phone) || 0) + 1);
+    }
+    const matched = contactData.contacts.filter((contact) =>
+      contact.status === 'Active' && Boolean(contact.phone.trim()) &&
+      phoneCounts.get(contact.phone.trim()) === 1 &&
+      historical.has(key(contact.name, contact.phone)),
+    );
+    const restored: Record<string, string> = {};
+    if (approved) {
+      for (let i = 1; i <= approved.variables; i++) {
+        const index = String(i);
+        if (copy.variableValues[index]) restored[index] = copy.variableValues[index];
+      }
+    }
+    const missing = approved ? approved.variables - Object.keys(restored).length : 0;
+
+    setContacts(contactData.contacts);
+    setSyncedAt(contactData.syncedAt);
+    setContactSource(copy.source);
+    setLanguageFilter('all');
+    setQuery('');
+    setSelected(new Set(matched.map((contact) => contact.id)));
+    setTemplates(templateData.templates);
+    setSelectedTemplateId(approved?.id || '');
+    setSelectedSeriesId('');
+    setVariables(restored);
+    setMediaUrl(approved ? copy.mediaUrl : '');
+    setCampaignName(copy.name.slice(0, 113) + ' (Copy)');
+    setDeliveryMode('now');
+    setScheduledAt('');
+    setRecurrenceDays(30);
+    setCampaignId('');
+    setStatusRows([]);
+    setSeriesScheduleSuccess('');
+    setError('');
+    setContactError('');
+    setTemplateError('');
+    setCloneReviewRequired(true);
+    setCloneNotice([
+      'Campaign copied into the editor. Nothing has been sent or scheduled.',
+      matched.length + ' of ' + copy.totalRecipients + ' original recipients selected.',
+      !copy.audienceRecoverable ? 'Original contact source could not be verified; select recipients manually.' : '',
+      !approved ? 'Original template is no longer approved or available; choose a new template.' : '',
+      missing > 0 ? missing + ' variable(s) could not be safely recovered; fill them in.' : '',
+      'Review all recipients, variables and media before sending. Choose a new schedule if needed.',
+    ].filter(Boolean).join(' '));
+    setHistoryOpen(false);
+    setPage('whatsapp');
   };
 
   const cancelScheduledCampaign = async (campaign: CampaignSummary) => {
@@ -533,6 +608,19 @@ export default function App() {
               </div>
 
               {error && <div className="alert">{error}</div>}
+              {cloneNotice && (
+                <div className="card" role="status">
+                  <b>Cloned campaign — review before sending</b>
+                  <p>{cloneNotice}</p>
+                  {cloneReviewRequired && (
+                    <button type="button" className="btn secondary" onClick={() => {
+                      setCloneReviewRequired(false);
+                      setCloneNotice('');
+                      setError('');
+                    }}>I have reviewed the copy</button>
+                  )}
+                </div>
+              )}
 
               <div className="progress">
                 {[['1','Select Contacts'],['2','Choose Content'],['3','Compose & Preview'],['4','Send & Track']]
@@ -635,7 +723,7 @@ export default function App() {
                         {selectedSeries ? selectedSeries.steps.length + ' different daily messages' : 'Choose a message series'}
                       </div>
                     )}
-                    <button className="send-btn campaign-send-btn" onClick={send} disabled={sending}>
+                    <button className="send-btn campaign-send-btn" onClick={send} disabled={sending || cloneReviewRequired}>
                       <Send size={19}/>
                       {sending
                         ? 'Processing…'
@@ -691,6 +779,7 @@ export default function App() {
         loading={historyLoading}
         error={historyError}
         onClose={() => setHistoryOpen(false)}
+        onClone={cloneCampaign}
         onCancel={cancelScheduledCampaign}
         onReschedule={rescheduleScheduledCampaign}
         onRecurringAction={updateRecurringSchedule}

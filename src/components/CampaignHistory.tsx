@@ -1,4 +1,4 @@
-import { CalendarClock, Pause, Play, Save, X, XCircle } from 'lucide-react';
+import { CalendarClock, Copy, Pause, Play, Save, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import type { CampaignSummary, MessageSeriesScheduleSummary, RecurringCampaignSummary } from '../types';
 
@@ -31,6 +31,7 @@ export function CampaignHistory({
   loading,
   error,
   onClose,
+  onClone,
   onCancel,
   onReschedule,
   onRecurringAction,
@@ -43,6 +44,7 @@ export function CampaignHistory({
   loading: boolean;
   error: string;
   onClose: () => void;
+  onClone: (campaign: CampaignSummary) => Promise<void>;
   onCancel: (campaign: CampaignSummary) => Promise<void>;
   onReschedule: (campaign: CampaignSummary, scheduledAt: string, timezone: string) => Promise<void>;
   onRecurringAction: (campaign: RecurringCampaignSummary, action: 'pause' | 'resume' | 'cancel') => Promise<void>;
@@ -69,6 +71,18 @@ export function CampaignHistory({
     }),
     { recipients: 0, sent: 0, delivered: 0, read: 0, failed: 0, pending: 0 },
   );
+
+  const clone = async (campaign: CampaignSummary) => {
+    setBusyId(campaign.id);
+    setActionError('');
+    try {
+      await onClone(campaign);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to clone campaign.');
+    } finally {
+      setBusyId('');
+    }
+  };
 
   const beginReschedule = (campaign: CampaignSummary) => {
     setEditingId(campaign.id);
@@ -461,7 +475,18 @@ export function CampaignHistory({
                             </button>
                           </div>
                         )
-                      ) : '—'}
+                      ) : null}
+                      <div className="campaign-history-actions">
+                        <button
+                          type="button"
+                          className="btn schedule-history-button"
+                          disabled={Boolean(busyId)}
+                          title="Copy into a new unsent campaign"
+                          onClick={() => void clone(campaign)}
+                        >
+                          <Copy size={14}/> Clone
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

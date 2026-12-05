@@ -1,6 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { requireStaff } from '../server/auth.js';
 import { supabaseAdmin } from '../server/supabaseAdmin.js';
+import { decodeSourceCategory } from '../server/contactSources.js';
+import { recoverCloneVariables } from '../server/campaignClone.js';
 import {
   createFlowluTask,
   fetchFlowluTasks,
@@ -157,6 +159,50 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       return res.status(400).json({ error: 'Unsupported timer action.' });
+    }
+
+    if (req.method === 'GET' && taskAction === 'clone') {
+      const id = String(req.query.id || '').trim();
+      if (!id) return res.status(400).json({ error: 'Campaign id is required.' });
+
+      // Match the existing campaign-status ownership rule.
+      let query = sb.from('campaigns')
+        .select('id, name, template_name, template_language, media_url')
+        .eq('id', id);
+      if (user.id !== 'local-development') query = query.eq('created_by', user.id);
+      const { data: campaign, error: campaignError } = await query.maybeSingle();
+      if (campaignError) throw campaignError;
+      if (!campaign) return res.status(404).json({ error: 'Campaign not found or not owned by your account.' });
+
+      const { data, error } = await sb.from('campaign_recipients')
+        .select('name, phone, category, variables')
+        .eq('campaign_id', id)
+        .order('id')
+        .limit(1000);
+      if (error) throw error;
+      const rows = data || [];
+      const decoded = rows.map((row) => decodeSourceCategory(row.category));
+      const sources = new Set(decoded.map((row) => row.source));
+      const source = decoded[0]?.source || 'sheet';
+      const audienceRecoverable = sources.size === 1 && decoded.every((row) => row.marked);
+      const variableValues = recoverCloneVariables(rows.map((row, index) => ({
+        name: String(row.name || ''),
+        phone: String(row.phone || ''),
+        category: decoded[index].category,
+        variables: row.variables,
+      })));
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.status(200).json({
+        name: campaign.name,
+        templateName: campaign.template_name,
+        templateLanguage: campaign.template_language,
+        mediaUrl: campaign.media_url || '',
+        source,
+        audienceRecoverable,
+        totalRecipients: rows.length,
+        recipients: audienceRecoverable ? rows.map((row) => ({ name: row.name, phone: row.phone })) : [],
+        variableValues,
+      });
     }
 
     if (req.method === 'GET') {
