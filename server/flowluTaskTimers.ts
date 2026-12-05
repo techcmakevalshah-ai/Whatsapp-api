@@ -207,7 +207,7 @@ export async function endTaskTimer(
       const stages = board.stages
         .filter((stage) => stage.workflowId === task.workflowId)
         .sort((a, b) => a.sort - b.sort || a.id - b.id);
-      workflowStageId = stages.at(-1)?.id;
+      workflowStageId = stages[stages.length - 1]?.id;
     }
 
     await updateFlowluTask({
