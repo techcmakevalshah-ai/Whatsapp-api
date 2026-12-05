@@ -1,10 +1,13 @@
 export type ContactSource = 'sheet' | 'flowlu';
+export type ContactLanguage = 'Hindi' | 'Gujarati' | 'English';
+export type LanguageFilter = 'all' | ContactLanguage | 'unassigned';
 
 export type Contact = {
   id: string;
   name: string;
   phone: string;
   category: string;
+  language?: ContactLanguage;
   status: 'Active' | 'Inactive';
   source?: ContactSource;
   flowluId?: number;

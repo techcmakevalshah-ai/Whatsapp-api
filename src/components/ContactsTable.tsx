@@ -2,14 +2,14 @@ import { Filter, Search, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { getFlowluSalesMeta } from '../lib/api';
 import { getFlowluOpportunityAudience } from '../lib/flowluAudience';
-import type { Contact, ContactSource, FlowluLeadContext, FlowluSalesMeta } from '../types';
+import type { Contact, ContactSource, LanguageFilter, FlowluLeadContext, FlowluSalesMeta } from '../types';
 import './ContactsTable.flowlu.css';
 
 type FilterMode = 'all' | 'active' | 'inactive';
 type OpportunityPresence = 'all' | 'has' | 'none';
 type DealStatusFilter = 'all' | 'in_progress' | 'won' | 'lost';
 
-export function ContactsTable({ contacts, source, selected, onToggle, onToggleAll, query, setQuery }: {
+export function ContactsTable({ contacts, source, selected, onToggle, onToggleAll, query, setQuery, languageFilter, onLanguageFilterChange }: {
   contacts: Contact[];
   source: ContactSource;
   selected: Set<string>;
@@ -17,6 +17,8 @@ export function ContactsTable({ contacts, source, selected, onToggle, onToggleAl
   onToggleAll: (ids: string[]) => void;
   query: string;
   setQuery: (v: string) => void;
+  languageFilter: LanguageFilter;
+  onLanguageFilterChange: (value: LanguageFilter) => void;
 }) {
   const [statusFilter, setStatusFilter] = useState<FilterMode>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -165,7 +167,7 @@ export function ContactsTable({ contacts, source, selected, onToggle, onToggleAl
   };
 
   const filtered = useMemo(() => contacts.filter((contact) => {
-    const matchesQuery = `${contact.name} ${contact.phone} ${contact.category}`
+    const matchesQuery = `${contact.name} ${contact.phone} ${contact.category} ${contact.language || ''}`
       .toLowerCase()
       .includes(query.toLowerCase());
 
@@ -184,8 +186,10 @@ export function ContactsTable({ contacts, source, selected, onToggle, onToggleAl
       matchesOpportunity = opportunityPresence === 'none' ? !linked : linked;
     }
 
-    return matchesQuery && matchesStatus && matchesCategory && matchesOpportunity;
-  }), [contacts, query, statusFilter, categoryFilter, source, audienceIds, opportunityPresence]);
+    const matchesLanguage = source !== 'sheet' || languageFilter === 'all' ||
+      (languageFilter === 'unassigned' ? !contact.language : contact.language === languageFilter);
+    return matchesQuery && matchesStatus && matchesCategory && matchesOpportunity && matchesLanguage;
+  }), [contacts, query, statusFilter, categoryFilter, source, audienceIds, opportunityPresence, languageFilter]);
 
   const activeVisible = filtered.filter((contact) => contact.status === 'Active');
   const allVisibleSelected =
@@ -210,6 +214,7 @@ export function ContactsTable({ contacts, source, selected, onToggle, onToggleAl
     setQuery('');
     setStatusFilter('all');
     setCategoryFilter('all');
+    onLanguageFilterChange('all');
     clearDealFilters();
   };
 
@@ -250,6 +255,17 @@ export function ContactsTable({ contacts, source, selected, onToggle, onToggleAl
             {categories.map((category) => (
               <option key={category} value={category}>{category}</option>
             ))}
+          </select>
+        )}
+
+        {source === 'sheet' && (
+          <select className="filter-select" aria-label="Filter by language" value={languageFilter}
+            onChange={(e) => onLanguageFilterChange(e.target.value as LanguageFilter)}>
+            <option value="all">All languages</option>
+            <option value="Hindi">Hindi</option>
+            <option value="Gujarati">Gujarati</option>
+            <option value="English">English</option>
+            <option value="unassigned">Not specified</option>
           </select>
         )}
 
@@ -386,6 +402,7 @@ export function ContactsTable({ contacts, source, selected, onToggle, onToggleAl
               <th>Name</th>
               <th>Mobile Number</th>
               <th>{source === 'flowlu' ? 'Segment' : 'Category'}</th>
+              {source === 'sheet' && <th>Language</th>}
               {source === 'flowlu' && <th>Opportunity</th>}
               <th>Status</th>
             </tr>
@@ -407,6 +424,7 @@ export function ContactsTable({ contacts, source, selected, onToggle, onToggleAl
                   <td className="linkish">{contact.name}</td>
                   <td>+{contact.phone}</td>
                   <td>{contact.category}</td>
+                  {source === 'sheet' && <td>{contact.language || 'Not specified'}</td>}
                   {source === 'flowlu' && (
                     <td>
                       {context ? (
@@ -430,7 +448,7 @@ export function ContactsTable({ contacts, source, selected, onToggle, onToggleAl
             })}
             {!filtered.length && (
               <tr>
-                <td colSpan={source === 'flowlu' ? 6 : 5}>
+                <td colSpan={6}>
                   <div className="contacts-empty">
                     {audienceLoading ? 'Checking Flowlu audience…' : 'No contacts match these filters.'}
                   </div>
@@ -442,7 +460,7 @@ export function ContactsTable({ contacts, source, selected, onToggle, onToggleAl
       </div>
 
       <div className="table-summary">
-        <b>{selected.size}</b> selected · {filtered.length} shown · {contacts.length} loaded in segment
+        <b>{contacts.filter((contact) => selected.has(contact.id) && contact.status === 'Active' && (source !== 'sheet' || languageFilter === 'all' || (languageFilter === 'unassigned' ? !contact.language : contact.language === languageFilter))).length}</b> selected · {filtered.length} shown · {contacts.length} loaded in segment
         <span>Select All applies only to filtered active contacts.</span>
       </div>
     </section>

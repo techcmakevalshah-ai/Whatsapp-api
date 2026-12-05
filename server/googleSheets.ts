@@ -6,6 +6,7 @@ export type SheetContact = {
   name: string;
   phone: string;
   category: string;
+  language?: 'Hindi' | 'Gujarati' | 'English';
   status: 'Active' | 'Inactive';
 };
 
@@ -14,10 +15,19 @@ const HEADER_ALIASES = {
   phone: ['mobile', 'mobile no', 'mobile number', 'phone', 'phone no', 'phone number', 'whatsapp', 'whatsapp number'],
   category: ['category', 'type', 'segment', 'group'],
   status: ['status', 'active', 'contact status'],
+  language: ['language', 'preferred language', 'contact language'],
 } as const;
 
 function normalizeHeader(value: unknown) {
   return String(value ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+}
+
+function normalizeLanguage(value: unknown): SheetContact['language'] {
+  const language = String(value ?? '').trim().toLowerCase();
+  if (['hi', 'hi_in', 'hi-in', 'hindi', 'हिंदी', 'हिन्दी', 'हिंदी भाषा'].includes(language)) return 'Hindi';
+  if (['gu', 'gu_in', 'gu-in', 'gujarati', 'ગુજરાતી'].includes(language)) return 'Gujarati';
+  if (['en', 'en_us', 'en_gb', 'en_in', 'en-us', 'en-gb', 'en-in', 'english'].includes(language)) return 'English';
+  return undefined;
 }
 
 function normalizePhone(value: unknown) {
@@ -75,6 +85,7 @@ async function readRows() {
       phoneIndex: 1,
       categoryIndex: 2,
       statusIndex: 4,
+      languageIndex: -1,
     };
   }
 
@@ -92,12 +103,13 @@ async function readRows() {
     phoneIndex: columnIndex(headers, HEADER_ALIASES.phone, 1),
     categoryIndex: columnIndex(headers, HEADER_ALIASES.category, 2),
     statusIndex: columnIndex(headers, HEADER_ALIASES.status, 4),
+    languageIndex: columnIndex(headers, HEADER_ALIASES.language, -1),
   };
 }
 
 function rowToContact(
   row: any[],
-  indexes: { nameIndex: number; phoneIndex: number; categoryIndex: number; statusIndex: number },
+  indexes: { nameIndex: number; phoneIndex: number; categoryIndex: number; statusIndex: number; languageIndex: number },
 ): SheetContact | null {
   const name = String(row?.[indexes.nameIndex] ?? '').trim();
   const phone = normalizePhone(row?.[indexes.phoneIndex]);
@@ -108,7 +120,7 @@ function rowToContact(
     : 'Active';
 
   if (!name || !phone) return null;
-  return { id: stableContactId(name, phone), name, phone, category, status };
+  return { id: stableContactId(name, phone), name, phone, category, status, language: normalizeLanguage(row?.[indexes.languageIndex]) };
 }
 
 export async function fetchSheetContacts(): Promise<SheetContact[]> {

@@ -19,7 +19,7 @@ import { UserManagement } from './components/UserManagement';
 import { InvitePasswordSetup } from './components/InvitePasswordSetup';
 import { cancelCampaign, getCampaigns, getCampaignStatus, getContacts, getCurrentStaffProfile, getDashboardStats, getMessageSeries, getMessageSeriesSchedules, getRecurringCampaigns, getStaffUsers, getTemplates, rescheduleCampaign, scheduleMessageSeries, sendCampaign, updateMessageSeriesSchedule, updateRecurringCampaign } from './lib/api';
 import { supabase } from './lib/supabase';
-import type { CampaignSummary, Contact, ContactSource, DashboardStats, MessageSeries, MessageSeriesScheduleSummary, RecipientStatus, RecurringCampaignSummary, StaffProfile, StaffUserProfile, WhatsAppTemplate } from './types';
+import type { CampaignSummary, Contact, ContactSource, LanguageFilter, DashboardStats, MessageSeries, MessageSeriesScheduleSummary, RecipientStatus, RecurringCampaignSummary, StaffProfile, StaffUserProfile, WhatsAppTemplate } from './types';
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -58,6 +58,11 @@ export default function App() {
   const [recurrenceDays, setRecurrenceDays] = useState(30);
   const [syncedAt, setSyncedAt] = useState('');
   const [query, setQuery] = useState('');
+  const [languageFilter, setLanguageFilter] = useState<LanguageFilter>('all');
+  const changeLanguageFilter = (value: LanguageFilter) => {
+    if (value !== languageFilter) setSelected(new Set());
+    setLanguageFilter(value);
+  };
   const [loadingContacts, setLoadingContacts] = useState(false);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [sending, setSending] = useState(false);
@@ -83,8 +88,10 @@ export default function App() {
   const [dashboardError, setDashboardError] = useState('');
 
   const chosenContacts = useMemo(
-    () => contacts.filter((contact) => selected.has(contact.id)),
-    [contacts, selected],
+    () => contacts.filter((contact) => selected.has(contact.id) && contact.status === 'Active' &&
+      (contactSource !== 'sheet' || languageFilter === 'all' ||
+        (languageFilter === 'unassigned' ? !contact.language : contact.language === languageFilter))),
+    [contacts, selected, contactSource, languageFilter],
   );
   const template = templates.find((item) => item.id === selectedTemplateId);
   const selectedSeries = messageSeries.find((item) => item.id === selectedSeriesId);
@@ -164,6 +171,7 @@ export default function App() {
       return;
     }
     setContactSource(source);
+    setLanguageFilter('all');
     setSelected(new Set());
     setContacts([]);
     setSyncedAt('');
@@ -556,6 +564,8 @@ export default function App() {
                     onToggleAll={toggleAll}
                     query={query}
                     setQuery={setQuery}
+                    languageFilter={languageFilter}
+                    onLanguageFilterChange={changeLanguageFilter}
                   />
                   <CampaignSettings
                     name={campaignName}
