@@ -406,6 +406,19 @@ export function CampaignHistory({
                   <tr key={campaign.id}>
                     <td>
                       <b>{campaign.name}</b>
+                      <div style={{ marginTop: 6 }}>
+                        <button
+                          type="button"
+                          className="btn schedule-history-button"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, whiteSpace: 'nowrap' }}
+                          disabled={Boolean(busyId)}
+                          title="Copy into a new unsent campaign"
+                          aria-label={'Clone campaign ' + campaign.name}
+                          onClick={() => void clone(campaign)}
+                        >
+                          <Copy size={14}/> {busyId === campaign.id ? 'Working…' : 'Clone Campaign'}
+                        </button>
+                      </div>
                       {campaign.schedulerError && (
                         <small className="campaign-scheduler-error">{campaign.schedulerError}</small>
                       )}
@@ -476,17 +489,7 @@ export function CampaignHistory({
                           </div>
                         )
                       ) : null}
-                      <div className="campaign-history-actions">
-                        <button
-                          type="button"
-                          className="btn schedule-history-button"
-                          disabled={Boolean(busyId)}
-                          title="Copy into a new unsent campaign"
-                          onClick={() => void clone(campaign)}
-                        >
-                          <Copy size={14}/> Clone
-                        </button>
-                      </div>
+
                     </td>
                   </tr>
                 ))}
