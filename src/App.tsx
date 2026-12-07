@@ -74,6 +74,7 @@ export default function App() {
   const [templateError, setTemplateError] = useState('');
   const [statusRows, setStatusRows] = useState<RecipientStatus[]>([]);
   const [campaignId, setCampaignId] = useState('');
+  const [statusError, setStatusError] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [recurringCampaigns, setRecurringCampaigns] = useState<RecurringCampaignSummary[]>([]);
@@ -253,17 +254,31 @@ export default function App() {
   }, [page, profile?.role]);
 
   useEffect(() => {
-    if (!campaignId || !statusRows.some((row) => ['Queued', 'Processing', 'Sent', 'Delivered'].includes(row.status))) return;
-    const timer = window.setInterval(async () => {
+    setStatusError('');
+    if (!campaignId) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      let continuePolling = true;
       try {
         const data = await getCampaignStatus(campaignId);
+        if (cancelled) return;
         setStatusRows(data.recipients);
-      } catch {
-        // Keep the last status on transient polling failures.
+        setStatusError(data.recipients.length ? '' : 'No recipient records found for this campaign. Delivery cannot be confirmed.');
+        continuePolling = !data.recipients.length
+          || data.recipients.some((row) => ['Queued', 'Processing', 'Sent', 'Delivered'].includes(row.status));
+      } catch (err) {
+        if (cancelled) return;
+        setStatusError(err instanceof Error ? err.message : 'Unable to refresh delivery status.');
       }
-    }, 10_000);
-    return () => window.clearInterval(timer);
-  }, [campaignId, statusRows]);
+      if (!cancelled && continuePolling) timer = window.setTimeout(poll, 10_000);
+    };
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [campaignId]);
 
   const toggle = (id: string) => setSelected((previous) => {
     const next = new Set(previous);
@@ -365,8 +380,7 @@ export default function App() {
     }
   };
 
-  const openHistory = async () => {
-    setHistoryOpen(true);
+  const refreshHistory = async () => {
     setHistoryLoading(true);
     setHistoryError('');
     try {
@@ -383,6 +397,11 @@ export default function App() {
     } finally {
       setHistoryLoading(false);
     }
+  };
+
+  const openHistory = async () => {
+    setHistoryOpen(true);
+    await refreshHistory();
   };
 
   const cloneCampaign = async (campaign: CampaignSummary) => {
@@ -765,7 +784,7 @@ export default function App() {
                 </div>
               </div>
 
-              <CampaignStatus rows={statusRows}/>
+              <CampaignStatus rows={statusRows} campaignId={campaignId} error={statusError}/>
             </>
           )}
         </div>
@@ -779,6 +798,7 @@ export default function App() {
         loading={historyLoading}
         error={historyError}
         onClose={() => setHistoryOpen(false)}
+        onRefresh={refreshHistory}
         onClone={cloneCampaign}
         onCancel={cancelScheduledCampaign}
         onReschedule={rescheduleScheduledCampaign}

@@ -1,4 +1,4 @@
-import { CalendarClock, Copy, Pause, Play, Save, X, XCircle } from 'lucide-react';
+import { CalendarClock, Copy, Pause, Play, RefreshCw, Save, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import type { CampaignSummary, MessageSeriesScheduleSummary, RecurringCampaignSummary } from '../types';
 
@@ -14,7 +14,7 @@ function statusClass(status: string) {
   const value = status.toLowerCase();
   if (['sent', 'delivered', 'active', 'completed'].includes(value)) return 'ok';
   if (value === 'read') return 'read';
-  if (['failed', 'sent_with_errors'].includes(value)) return 'bad';
+  if (['failed', 'sent_with_errors', 'no_recipients'].includes(value)) return 'bad';
   if (['scheduled', 'sending', 'paused', 'queued', 'processing', 'mixed'].includes(value)) return 'pending-pill';
   return 'muted';
 }
@@ -31,6 +31,7 @@ export function CampaignHistory({
   loading,
   error,
   onClose,
+  onRefresh,
   onClone,
   onCancel,
   onReschedule,
@@ -44,6 +45,7 @@ export function CampaignHistory({
   loading: boolean;
   error: string;
   onClose: () => void;
+  onRefresh: () => Promise<void>;
   onClone: (campaign: CampaignSummary) => Promise<void>;
   onCancel: (campaign: CampaignSummary) => Promise<void>;
   onReschedule: (campaign: CampaignSummary, scheduledAt: string, timezone: string) => Promise<void>;
@@ -192,7 +194,12 @@ export function CampaignHistory({
             <h2>Campaign History & Schedules</h2>
             <p>Manage one-time campaigns and recurring daily schedules.</p>
           </div>
-          <button className="icon-btn" onClick={onClose}><X size={20}/></button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button type="button" className="btn secondary" disabled={loading || Boolean(busyId)} onClick={() => void onRefresh()}>
+              <RefreshCw size={16}/> {loading ? 'Refreshing…' : 'Refresh delivery'}
+            </button>
+            <button type="button" className="icon-btn" aria-label="Close history" onClick={onClose}><X size={20}/></button>
+          </div>
         </div>
 
         {(error || actionError) && <div className="alert">{actionError || error}</div>}

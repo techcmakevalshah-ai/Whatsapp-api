@@ -157,21 +157,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const campaignId = crypto.randomUUID();
-    const { error: campaignError } = await sb.from('campaigns').insert({
-      id: campaignId,
-      name: String(name).trim().slice(0, 120),
-      template_name: template.name,
-      template_language: template.language,
-      header_type: template.headerType || null,
-      media_url: String(mediaUrl || '').trim() || null,
-      status: shouldQueue ? 'scheduled' : 'sending',
-      scheduled_at: shouldQueue ? scheduleDate!.toISOString() : new Date().toISOString(),
-      timezone: timezoneValue,
-      scheduler_error: null,
-      created_by: user.id === 'local-development' ? null : user.id,
-    });
-    if (campaignError) throw campaignError;
-
+    // Resolve every recipient before creating a campaign. Keep it out of the
+    // scheduler until all recipient rows have been inserted.
     const rows = selectedContacts.map((contact) => ({
       id: crypto.randomUUID(),
       campaign_id: campaignId,
@@ -181,8 +168,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       status: 'Queued',
       variables: resolveVariableMap(variableValues || {}, contact, template.variables),
     }));
+    const { error: campaignError } = await sb.from('campaigns').insert({
+      id: campaignId,
+      name: String(name).trim().slice(0, 120),
+      template_name: template.name,
+      template_language: template.language,
+      header_type: template.headerType || null,
+      media_url: String(mediaUrl || '').trim() || null,
+      status: 'draft',
+      scheduled_at: shouldQueue ? scheduleDate!.toISOString() : new Date().toISOString(),
+      timezone: timezoneValue,
+      scheduler_error: null,
+      created_by: user.id === 'local-development' ? null : user.id,
+    });
+    if (campaignError) throw campaignError;
+
     const { error: recipientsError } = await sb.from('campaign_recipients').insert(rows);
-    if (recipientsError) throw recipientsError;
+    if (recipientsError) {
+      await sb.from('campaigns').update({
+        status: 'failed', scheduler_error: 'Recipient creation failed: ' + recipientsError.message,
+      }).eq('id', campaignId).eq('status', 'draft');
+      throw recipientsError;
+    }
+    const { error: activationError } = await sb.from('campaigns')
+      .update({ status: shouldQueue ? 'scheduled' : 'sending' })
+      .eq('id', campaignId).eq('status', 'draft');
+    if (activationError) throw activationError;
 
     if (!shouldQueue) await processCampaignBatch(campaignId, IMMEDIATE_BATCH_SIZE);
 
@@ -208,6 +219,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       })),
     });
   } catch (error) {
-    return res.status(500).json({ error: error instanceof Error ? error.message : 'Unable to create campaign.' });
+    return res.status(500).json({ error: error instanceof Error ? error.message : typeof error === 'object' && error && 'message' in error ? String(error.message) : 'Unable to create campaign.' });
   }
 }

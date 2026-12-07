@@ -70,11 +70,11 @@ export function getCampaignStatus(campaignId: string): Promise<{
   campaignStatus: string;
   recipients: RecipientStatus[];
 }> {
-  return json(`/api/campaign-status?id=${encodeURIComponent(campaignId)}`);
+  return json(`/api/campaign-status?id=${encodeURIComponent(campaignId)}`, { cache: 'no-store' });
 }
 
 export function getCampaigns(): Promise<{ campaigns: CampaignSummary[] }> {
-  return json('/api/campaigns');
+  return json('/api/campaigns', { cache: 'no-store' });
 }
 
 export function getCampaignClone(id: string): Promise<{
@@ -183,7 +183,7 @@ export function rescheduleCampaign(
 }
 
 export function getRecurringCampaigns(): Promise<{ recurringCampaigns: RecurringCampaignSummary[] }> {
-  return json('/api/recurring-campaigns');
+  return json('/api/recurring-campaigns', { cache: 'no-store' });
 }
 
 export function updateRecurringCampaign(
@@ -257,7 +257,7 @@ export function scheduleMessageSeries(payload: {
 }
 
 export function getMessageSeriesSchedules(): Promise<{ schedules: MessageSeriesScheduleSummary[] }> {
-  return json('/api/message-series?view=schedules');
+  return json('/api/message-series?view=schedules', { cache: 'no-store' });
 }
 
 export function updateMessageSeriesSchedule(

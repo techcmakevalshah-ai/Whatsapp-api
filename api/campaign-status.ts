@@ -25,6 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .order('created_at');
     if (error) throw error;
 
+    res.setHeader('Cache-Control', 'private, no-store');
     return res.status(200).json({
       campaignStatus: campaign.status,
       recipients: (data || []).map((row: any) => ({

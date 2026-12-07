@@ -222,8 +222,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
       if (error) throw error;
 
+      res.setHeader('Cache-Control', 'private, no-store');
       return res.status(200).json({
-        campaigns: Array.isArray(data) ? data : [],
+        campaigns: Array.isArray(data) ? data.map((campaign: any) =>
+          Number(campaign.totalRecipients) === 0 && ['sent', 'sent_with_errors'].includes(campaign.status)
+            ? { ...campaign, deliveryStatus: 'no_recipients', schedulerError: campaign.schedulerError || 'No recipient records found; delivery cannot be confirmed.' }
+            : campaign
+        ) : [],
       });
     }
 
