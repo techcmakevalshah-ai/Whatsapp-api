@@ -50,17 +50,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const source = normalizeContactSource(contactSource);
     const liveContacts = await fetchContactsForSource(source);
     const requestedIds = new Set(contactIds.map(String));
-    const selectedContacts = liveContacts.filter(
-      (contact) => requestedIds.has(contact.id) && contact.status === 'Active',
+    const matchingContacts = liveContacts.filter(
+      (contact) => requestedIds.has(contact.id) && contact.status === 'Active' && Boolean(contact.phone.trim()),
     );
-    if (!selectedContacts.length) {
+    if (!matchingContacts.length) {
       return res.status(400).json({ error: 'None of the selected contacts are currently active.' });
     }
-    if (selectedContacts.length !== requestedIds.size) {
+    const foundIds = new Set(matchingContacts.map((contact) => contact.id));
+    if (Array.from(requestedIds).some((id) => !foundIds.has(id))) {
       return res.status(400).json({
         error: 'One or more selected contacts changed or are no longer eligible. Refresh contacts and try again.',
       });
     }
+
+    // The database allows only one recipient per campaign and phone. Deduplicate
+    // before inserting, but never silently choose between conflicting identities.
+    // The editor sends the explicitly reviewed contact ID for each shared phone.
+    const byPhone = new Map<string, (typeof matchingContacts)[number]>();
+    for (const contact of matchingContacts) {
+      const phone = contact.phone.trim();
+      const prior = byPhone.get(phone);
+      if (!prior) {
+        byPhone.set(phone, { ...contact, phone });
+        continue;
+      }
+      if (prior.name !== contact.name || prior.category !== contact.category) {
+        return res.status(400).json({
+          error: 'Duplicate phone +' + phone + ' has conflicting contact details (' + prior.name + ' / ' + contact.name + '). Select only the intended contact or correct duplicate source records before sending.',
+        });
+      }
+    }
+    const selectedContacts = Array.from(byPhone.values());
 
     const scheduleDate = scheduledAt ? new Date(scheduledAt) : null;
     if (scheduleDate && Number.isNaN(scheduleDate.getTime())) {

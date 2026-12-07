@@ -96,6 +96,15 @@ export default function App() {
         (languageFilter === 'unassigned' ? !contact.language : contact.language === languageFilter))),
     [contacts, selected, contactSource, languageFilter],
   );
+  const uniqueChosenContacts = useMemo(() => {
+    const byPhone = new Map<string, Contact>();
+    for (const contact of chosenContacts) {
+      const phone = contact.phone.trim();
+      if (phone && !byPhone.has(phone)) byPhone.set(phone, contact);
+    }
+    return Array.from(byPhone.values());
+  }, [chosenContacts]);
+  const duplicateContactCount = chosenContacts.length - uniqueChosenContacts.length;
   const template = templates.find((item) => item.id === selectedTemplateId);
   const selectedSeries = messageSeries.find((item) => item.id === selectedSeriesId);
   const contentSelected = deliveryMode === 'series' ? Boolean(selectedSeries) : Boolean(template);
@@ -297,7 +306,22 @@ export default function App() {
     setSeriesScheduleSuccess('');
     if (cloneReviewRequired) return setError('Review the cloned campaign and confirm the details before sending.');
     if (!campaignName.trim()) return setError('Enter a campaign name.');
-    if (!chosenContacts.length) return setError('Select at least one active contact.');
+    if (!uniqueChosenContacts.length) return setError('Select at least one active contact with a valid phone number.');
+
+    // When different selected contact records share a number, explicitly review
+    // the retained record before sending personalized content to that number.
+    const retainedByPhone = new Map(uniqueChosenContacts.map((contact) => [contact.phone.trim(), contact]));
+    const conflicts = chosenContacts.filter((contact) => {
+      const retained = retainedByPhone.get(contact.phone.trim());
+      return retained && (retained.name !== contact.name || retained.category !== contact.category);
+    });
+    if (conflicts.length) {
+      const examples = conflicts.slice(0, 8).map((contact) => {
+        const retained = retainedByPhone.get(contact.phone.trim())!;
+        return '+' + contact.phone + ': use ' + retained.name + ' (' + retained.category + ') instead of ' + contact.name + ' (' + contact.category + ')';
+      }).join('\n');
+      if (!window.confirm('Some selected contacts share a phone number but have different names or categories. Only one message per number will be sent.\n\n' + examples + (conflicts.length > 8 ? '\n…and more duplicate records.' : '') + '\n\nContinue with the first selected record for each number? Cancel to adjust your selection.')) return;
+    }
 
     if (deliveryMode === 'series') {
       if (!selectedSeries) return setError('Choose a ready Message Series.');
@@ -309,7 +333,7 @@ export default function App() {
         await scheduleMessageSeries({
           name: campaignName,
           seriesId: selectedSeries.id,
-          contactIds: chosenContacts.map((contact) => contact.id),
+          contactIds: uniqueChosenContacts.map((contact) => contact.id),
           startAt: new Date(scheduledAt).toISOString(),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
           contactSource,
@@ -359,7 +383,7 @@ export default function App() {
         name: campaignName,
         templateName: template.name,
         templateLanguage: template.language,
-        contactIds: chosenContacts.map((contact) => contact.id),
+        contactIds: uniqueChosenContacts.map((contact) => contact.id),
         variableValues: variables,
         mediaUrl: mediaUrl.trim() || undefined,
         scheduledAt: deliveryMode !== 'now' && scheduledAt ? new Date(scheduledAt).toISOString() : undefined,
@@ -420,19 +444,21 @@ export default function App() {
       item.name === copy.templateName && item.language === copy.templateLanguage && item.status === 'APPROVED',
     );
 
-    // Only match unique current active records with the same historical name and phone.
+    // Match the historical identity, not merely the phone. Collapse identical
+    // duplicates, but leave conflicting matching identities for manual review.
     const key = (name: string, phone: string) => JSON.stringify([name.trim().toLowerCase(), phone.trim()]);
     const historical = new Set(copy.recipients.map((row) => key(row.name, row.phone)));
-    const phoneCounts = new Map<string, number>();
+    const groups = new Map<string, Contact[]>();
     for (const contact of contactData.contacts) {
       const phone = contact.phone.trim();
-      phoneCounts.set(phone, (phoneCounts.get(phone) || 0) + 1);
+      if (contact.status !== 'Active' || !phone || !historical.has(key(contact.name, phone))) continue;
+      const group = groups.get(phone) || [];
+      group.push(contact);
+      groups.set(phone, group);
     }
-    const matched = contactData.contacts.filter((contact) =>
-      contact.status === 'Active' && Boolean(contact.phone.trim()) &&
-      phoneCounts.get(contact.phone.trim()) === 1 &&
-      historical.has(key(contact.name, contact.phone)),
-    );
+    const matched = Array.from(groups.values()).filter((group) =>
+      group.every((contact) => contact.name === group[0].name && contact.category === group[0].category)
+    ).map((group) => group[0]);
     const restored: Record<string, string> = {};
     if (approved) {
       for (let i = 1; i <= approved.variables; i++) {
@@ -467,6 +493,7 @@ export default function App() {
     setCloneNotice([
       'Campaign copied into the editor. Nothing has been sent or scheduled.',
       matched.length + ' of ' + copy.totalRecipients + ' original recipients selected.',
+      groups.size > matched.length ? 'Some matching contacts have conflicting names or categories; select the intended record manually.' : '',
       !copy.audienceRecoverable ? 'Original contact source could not be verified; select recipients manually.' : '',
       !approved ? 'Original template is no longer approved or available; choose a new template.' : '',
       missing > 0 ? missing + ' variable(s) could not be safely recovered; fill them in.' : '',
@@ -774,7 +801,9 @@ export default function App() {
                     </div>
                   )}
                   <div className="send-meta">
-                    Selected contacts: <b>{selected.size}</b> &nbsp;|&nbsp; {deliveryMode === 'series' ? 'Series' : 'Template'}:{' '}
+                    Selected contacts: <b>{chosenContacts.length}</b> &nbsp;|&nbsp; Unique recipients: <b>{uniqueChosenContacts.length}</b>
+                    {duplicateContactCount > 0 && <> &nbsp;|&nbsp; <b>{duplicateContactCount} duplicate record{duplicateContactCount === 1 ? '' : 's'} excluded</b></>}
+                    {' '}&nbsp;|&nbsp; {deliveryMode === 'series' ? 'Series' : 'Template'}:{' '}
                     <b>
                       {deliveryMode === 'series'
                         ? selectedSeries?.name || '—'
