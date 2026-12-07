@@ -384,6 +384,7 @@ export default function App() {
         templateName: template.name,
         templateLanguage: template.language,
         contactIds: uniqueChosenContacts.map((contact) => contact.id),
+        contactChoices: uniqueChosenContacts.map(({ id, name, phone, category }) => ({ id, name, phone, category })),
         variableValues: variables,
         mediaUrl: mediaUrl.trim() || undefined,
         scheduledAt: deliveryMode !== 'now' && scheduledAt ? new Date(scheduledAt).toISOString() : undefined,

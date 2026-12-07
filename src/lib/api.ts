@@ -48,6 +48,7 @@ export function sendCampaign(payload: {
   templateName: string;
   templateLanguage: string;
   contactIds: string[];
+  contactChoices?: { id: string; name: string; phone: string; category: string }[];
   variableValues: Record<string, string>;
   scheduledAt?: string;
   timezone?: string;

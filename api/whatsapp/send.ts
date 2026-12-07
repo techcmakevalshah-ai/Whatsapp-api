@@ -21,6 +21,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       templateName,
       templateLanguage,
       contactIds,
+      contactChoices,
       variableValues,
       scheduledAt,
       timezone,
@@ -50,9 +51,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const source = normalizeContactSource(contactSource);
     const liveContacts = await fetchContactsForSource(source);
     const requestedIds = new Set(contactIds.map(String));
-    const matchingContacts = liveContacts.filter(
+    let matchingContacts = liveContacts.filter(
       (contact) => requestedIds.has(contact.id) && contact.status === 'Active' && Boolean(contact.phone.trim()),
     );
+    // Google Sheet contact IDs are derived from name and phone, so records with
+    // different categories can share an ID. Match the reviewed snapshot against
+    // eligible source records instead of accepting unverified client details.
+    if (contactChoices !== undefined) {
+      if (!Array.isArray(contactChoices) || contactChoices.length !== requestedIds.size ||
+        contactChoices.some((choice: any) => !choice || !requestedIds.has(String(choice.id)))) {
+        return res.status(400).json({ error: 'Invalid recipient selection. Refresh contacts and review the campaign again.' });
+      }
+      const choices = new Map<string, { id: string; name: string; phone: string; category: string }>(
+        contactChoices.map((choice: any) => [String(choice.id), choice]),
+      );
+      if (choices.size !== requestedIds.size) {
+        return res.status(400).json({ error: 'Duplicate recipient selections. Refresh contacts and try again.' });
+      }
+      matchingContacts = matchingContacts.filter((contact) => {
+        const choice = choices.get(contact.id);
+        return choice && choice.name === contact.name && choice.phone === contact.phone && choice.category === contact.category;
+      });
+    }
     if (!matchingContacts.length) {
       return res.status(400).json({ error: 'None of the selected contacts are currently active.' });
     }
