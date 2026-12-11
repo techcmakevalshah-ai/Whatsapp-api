@@ -7,6 +7,7 @@ export type Contact = {
   name: string;
   phone: string;
   category: string;
+  country?: string;
   language?: ContactLanguage;
   status: 'Active' | 'Inactive';
   source?: ContactSource;

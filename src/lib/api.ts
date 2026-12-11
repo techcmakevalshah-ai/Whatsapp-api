@@ -55,6 +55,7 @@ export function sendCampaign(payload: {
   recurrenceDays?: number;
   mediaUrl?: string;
   contactSource?: ContactSource;
+  countryFilter?: string;
 }): Promise<{
   campaignId?: string;
   recurring?: boolean;
@@ -242,6 +243,7 @@ export function scheduleMessageSeries(payload: {
   startAt: string;
   timezone: string;
   contactSource?: ContactSource;
+  countryFilter?: string;
 }): Promise<{
   ok: true;
   scheduleId: string;

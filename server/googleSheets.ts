@@ -6,9 +6,12 @@ export type SheetContact = {
   name: string;
   phone: string;
   category: string;
+  country?: string;
   language?: 'Hindi' | 'Gujarati' | 'English';
   status: 'Active' | 'Inactive';
 };
+
+const COUNTRY_COLUMN_INDEX = 6;
 
 const HEADER_ALIASES = {
   name: ['name', 'full name', 'contact name'],
@@ -120,7 +123,11 @@ function rowToContact(
     : 'Active';
 
   if (!name || !phone) return null;
-  return { id: stableContactId(name, phone), name, phone, category, status, language: normalizeLanguage(row?.[indexes.languageIndex]) };
+  return {
+    id: stableContactId(name, phone), name, phone, category, status,
+    language: normalizeLanguage(row?.[indexes.languageIndex]),
+    country: String(row?.[COUNTRY_COLUMN_INDEX] ?? '').trim().replace(/\s+/g, ' ') || undefined,
+  };
 }
 
 export async function fetchSheetContacts(): Promise<SheetContact[]> {

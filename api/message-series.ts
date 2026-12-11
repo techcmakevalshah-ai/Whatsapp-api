@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import crypto from 'node:crypto';
+import { countryKey } from '../src/lib/country.js';
 import { requireStaff } from '../server/auth.js';
 import { encodeSourceCategory, fetchContactsForSource, normalizeContactSource } from '../server/contactSources.js';
 import { supabaseAdmin } from '../server/supabaseAdmin.js';
@@ -181,7 +182,7 @@ async function createSchedule(
   sb: ReturnType<typeof supabaseAdmin>,
   ownerId: string | null,
 ) {
-  const { name, seriesId, contactIds, startAt, timezone, contactSource } = req.body || {};
+  const { name, seriesId, contactIds, startAt, timezone, contactSource, countryFilter } = req.body || {};
 
   if (!String(name || '').trim() || !seriesId || !Array.isArray(contactIds) || !contactIds.length) {
     return res.status(400).json({ error: 'Campaign name, message series and contacts are required.' });
@@ -246,14 +247,19 @@ async function createSchedule(
   }
 
   const source = normalizeContactSource(contactSource);
+  const country = countryKey(countryFilter);
+  if (countryFilter !== undefined && (!country || source !== 'sheet')) {
+    return res.status(400).json({ error: 'Invalid country filter. Select a country from the Excel Sheet.' });
+  }
   const liveContacts = await fetchContactsForSource(source);
   const requestedIds = new Set(contactIds.map(String));
   const selectedContacts = liveContacts.filter(
-    (contact) => requestedIds.has(contact.id) && contact.status === 'Active',
+    (contact) => requestedIds.has(contact.id) && contact.status === 'Active' &&
+      (!country || ('country' in contact && countryKey(contact.country) === country)),
   );
 
   if (!selectedContacts.length) {
-    return res.status(400).json({ error: 'Select at least one active contact.' });
+    return res.status(400).json({ error: country ? 'No selected contacts currently match the country filter. Refresh contacts and try again.' : 'Select at least one active contact.' });
   }
   if (selectedContacts.length !== requestedIds.size) {
     return res.status(400).json({

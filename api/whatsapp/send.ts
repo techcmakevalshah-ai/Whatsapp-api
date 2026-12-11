@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import crypto from 'node:crypto';
+import { countryKey } from '../../src/lib/country.js';
 import { requireStaff } from '../../server/auth.js';
 import { processCampaignBatch } from '../../server/campaignWorker.js';
 import { encodeSourceCategory, fetchContactsForSource, normalizeContactSource } from '../../server/contactSources.js';
@@ -28,6 +29,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       recurrenceDays,
       mediaUrl,
       contactSource,
+      countryFilter,
     } = req.body || {};
 
     if (!String(name || '').trim() || !templateName || !Array.isArray(contactIds) || !contactIds.length) {
@@ -49,10 +51,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const source = normalizeContactSource(contactSource);
+    const country = countryKey(countryFilter);
+    if (countryFilter !== undefined && (!country || source !== 'sheet')) {
+      return res.status(400).json({ error: 'Invalid country filter. Select a country from the Excel Sheet.' });
+    }
     const liveContacts = await fetchContactsForSource(source);
     const requestedIds = new Set(contactIds.map(String));
     let matchingContacts = liveContacts.filter(
-      (contact) => requestedIds.has(contact.id) && contact.status === 'Active' && Boolean(contact.phone.trim()),
+      (contact) => requestedIds.has(contact.id) && contact.status === 'Active' && Boolean(contact.phone.trim()) &&
+      (!country || ('country' in contact && countryKey(contact.country) === country)),
     );
     // Google Sheet contact IDs are derived from name and phone, so records with
     // different categories can share an ID. Match the reviewed snapshot against
@@ -74,7 +81,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
     if (!matchingContacts.length) {
-      return res.status(400).json({ error: 'None of the selected contacts are currently active.' });
+      return res.status(400).json({ error: country ? 'No selected contacts currently match the country filter. Refresh contacts and try again.' : 'None of the selected contacts are currently active.' });
     }
     const foundIds = new Set(matchingContacts.map((contact) => contact.id));
     if (Array.from(requestedIds).some((id) => !foundIds.has(id))) {

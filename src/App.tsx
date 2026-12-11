@@ -18,6 +18,7 @@ import { SeriesSelectionPanel } from './components/SeriesSelectionPanel';
 import { UserManagement } from './components/UserManagement';
 import { InvitePasswordSetup } from './components/InvitePasswordSetup';
 import { cancelCampaign, getCampaignClone, getCampaigns, getCampaignStatus, getContacts, getCurrentStaffProfile, getDashboardStats, getMessageSeries, getMessageSeriesSchedules, getRecurringCampaigns, getStaffUsers, getTemplates, rescheduleCampaign, scheduleMessageSeries, sendCampaign, updateMessageSeriesSchedule, updateRecurringCampaign } from './lib/api';
+import { countryKey } from './lib/country';
 import { supabase } from './lib/supabase';
 import type { CampaignSummary, Contact, ContactSource, LanguageFilter, DashboardStats, MessageSeries, MessageSeriesScheduleSummary, RecipientStatus, RecurringCampaignSummary, StaffProfile, StaffUserProfile, WhatsAppTemplate } from './types';
 
@@ -58,6 +59,11 @@ export default function App() {
   const [recurrenceDays, setRecurrenceDays] = useState(30);
   const [syncedAt, setSyncedAt] = useState('');
   const [query, setQuery] = useState('');
+  const [countryFilter, setCountryFilter] = useState('');
+  const changeCountryFilter = (value: string) => {
+    if (value !== countryFilter) setSelected(new Set());
+    setCountryFilter(value);
+  };
   const [languageFilter, setLanguageFilter] = useState<LanguageFilter>('all');
   const changeLanguageFilter = (value: LanguageFilter) => {
     if (value !== languageFilter) setSelected(new Set());
@@ -92,9 +98,10 @@ export default function App() {
 
   const chosenContacts = useMemo(
     () => contacts.filter((contact) => selected.has(contact.id) && contact.status === 'Active' &&
+      (!countryFilter || contactSource !== 'sheet' || countryKey(contact.country) === countryFilter) &&
       (contactSource !== 'sheet' || languageFilter === 'all' ||
         (languageFilter === 'unassigned' ? !contact.language : contact.language === languageFilter))),
-    [contacts, selected, contactSource, languageFilter],
+    [contacts, selected, contactSource, languageFilter, countryFilter],
   );
   const uniqueChosenContacts = useMemo(() => {
     const byPhone = new Map<string, Contact>();
@@ -184,6 +191,7 @@ export default function App() {
     }
     setContactSource(source);
     setLanguageFilter('all');
+    setCountryFilter('');
     setSelected(new Set());
     setContacts([]);
     setSyncedAt('');
@@ -337,6 +345,7 @@ export default function App() {
           startAt: new Date(scheduledAt).toISOString(),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
           contactSource,
+          countryFilter: contactSource === 'sheet' ? countryFilter || undefined : undefined,
         });
 
         const schedulesData = await getMessageSeriesSchedules();
@@ -391,6 +400,7 @@ export default function App() {
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         recurrenceDays: deliveryMode === 'daily' ? recurrenceDays : undefined,
         contactSource,
+        countryFilter: contactSource === 'sheet' ? countryFilter || undefined : undefined,
       });
       setCampaignId(data.campaignId || '');
       setStatusRows(data.recurring ? [] : data.recipients);
@@ -473,6 +483,7 @@ export default function App() {
     setSyncedAt(contactData.syncedAt);
     setContactSource(copy.source);
     setLanguageFilter('all');
+    setCountryFilter('');
     setQuery('');
     setSelected(new Set(matched.map((contact) => contact.id)));
     setTemplates(templateData.templates);
@@ -699,6 +710,8 @@ export default function App() {
                     onToggleAll={toggleAll}
                     query={query}
                     setQuery={setQuery}
+                    countryFilter={countryFilter}
+                    onCountryFilterChange={changeCountryFilter}
                     languageFilter={languageFilter}
                     onLanguageFilterChange={changeLanguageFilter}
                   />
